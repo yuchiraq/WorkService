@@ -789,7 +789,7 @@ syncNavState();
 })();</script>`
 
 	return fmt.Sprintf(`
-<link rel="stylesheet" href="/static/css/navigation.css?v=1">
+<link rel="stylesheet" href="/static/css/navigation.css?v=2">
 <a class="skip-link" href="#main-content">К содержимому</a>
 <header class="top-nav">
   <div class="%s">
@@ -814,8 +814,10 @@ syncNavState();
   <div class="side-nav-brand"><button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="site-navigation" aria-expanded="true" aria-label="Свернуть меню" title="Свернуть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m7-12-4 4 4 4"/></svg></button><img src="/static/img/logo.svg" alt="АВАЮССТРОЙ"><div class="side-nav-brand-copy"><strong>ЧСУП "АВАЮССТРОЙ"</strong><small>система управления работами</small></div><button class="nav-dismiss" type="button" data-nav-close aria-label="Закрыть меню" title="Закрыть меню">&times;</button></div>
   <a class="side-nav-user" href="/profile" aria-label="Мой профиль" title="Мой профиль"><span class="user-avatar">%s</span><div><strong>%s</strong><small>%s</small></div></a>
   <nav class="side-nav-links">%s</nav>
-  <a class="btn btn-secondary side-nav-menu-settings" href="/profile/menu" aria-label="Настроить меню" title="Настроить меню">`+navigationIcon("settings")+`<span class="nav-label">Настроить меню</span></a>
+  <div class="side-nav-footer">
+  <a class="btn btn-secondary side-nav-menu-settings" href="/profile/menu" aria-label="Настроить меню" title="Настроить меню">`+navigationIcon("settings")+`<span class="nav-label">Меню</span></a>
   <a class="btn btn-secondary side-nav-logout" href="/logout" aria-label="Выйти" title="Выйти">`+navigationIcon("logout")+`<span class="nav-label">Выйти</span></a>
+  </div>
 </aside>
 %s
 <div class="action-modal" id="app-action-modal" tabindex="-1" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="app-action-modal-title">
