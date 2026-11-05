@@ -4,7 +4,28 @@
   const root = document.documentElement;
   const modal = document.getElementById('app-action-modal');
   const sidebar = document.querySelector('.side-nav');
-  const desktop = matchMedia('(min-width: 1024px)');
+  const desktop = matchMedia('(min-width: 768px)');
+  const compactScreen = matchMedia('(min-width: 768px) and (max-width: 1279px)');
+  const sidebarToggle = document.querySelector('[data-sidebar-toggle]');
+  let sidebarPreference = null;
+  try { sidebarPreference = localStorage.getItem('workservice-sidebar'); } catch (_) {}
+  function syncSidebar() {
+    const collapsed = sidebarPreference === 'collapsed' || (sidebarPreference !== 'expanded' && compactScreen.matches);
+    root.classList.toggle('sidebar-collapsed', collapsed);
+    if (sidebarToggle) {
+      sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+      const label = collapsed ? 'Развернуть меню' : 'Свернуть меню';
+      sidebarToggle.setAttribute('aria-label', label);
+      sidebarToggle.title = label;
+    }
+  }
+  sidebarToggle?.addEventListener('click', () => {
+    sidebarPreference = root.classList.contains('sidebar-collapsed') ? 'expanded' : 'collapsed';
+    try { localStorage.setItem('workservice-sidebar', sidebarPreference); } catch (_) {}
+    syncSidebar();
+  });
+  compactScreen.addEventListener('change', syncSidebar);
+  syncSidebar();
   const focusable = 'a[href],button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]';
   const pending = new WeakMap();
   let fieldSequence = 0;

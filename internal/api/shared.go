@@ -20,6 +20,25 @@ type navItem struct {
 
 const topNavActionsContextKey = "topNavActions"
 
+// navigationIcon keeps navigation symbols local and consistent across screen sizes.
+func navigationIcon(page string) string {
+	icons := map[string]string{
+		"dashboard":    `<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>`,
+		"workers":      `<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 3 5"/>`,
+		"objects":      `<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6M9 10h.01M15 10h.01"/>`,
+		"schedule":     `<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M8 15h2M14 15h2M8 18h2"/>`,
+		"timesheets":   `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h3M8 16h3m3-1 2 2 3-4"/>`,
+		"vehicles":     `<path d="m5 7 2-3h10l2 3 2 5v6H3v-6l2-5ZM3 11h18M7 15h.01M17 15h.01M5 18v3M19 18v3"/>`,
+		"improvements": `<path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 4H9c0-2 0-3-1-4Z"/>`,
+		"users":        `<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 9-5m6-3 4 2v4c0 2-2 4-4 5-2-1-4-3-4-5v-4l4-2Z"/>`,
+		"gallery":      `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>`,
+		"cloud":        `<path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 13-2 6 6 0 0 1 0 12H6Z"/>`,
+		"settings":     `<path d="M4 7h2m6 0h8M4 17h8m6 0h2"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>`,
+		"logout":       `<path d="M9 3H4v18h5M10 12h11m-4-4 4 4-4 4"/>`,
+	}
+	return `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">` + icons[page] + `</svg>`
+}
+
 func profileInitials(name string) string {
 	var initials []rune
 	for _, part := range strings.Fields(name) {
@@ -122,7 +141,7 @@ func RenderSidebar(c *gin.Context, activePage string) string {
 			class += " active"
 			current = ` aria-current="page"`
 		}
-		nav.WriteString(fmt.Sprintf(`<a class="%s" href="%s"%s>%s</a>`, class, item.Path, current, item.Label))
+		nav.WriteString(fmt.Sprintf(`<a class="%s" href="%s"%s aria-label="%s" title="%s">%s<span class="nav-label">%s</span></a>`, class, item.Path, current, item.Label, item.Label, navigationIcon(item.PageID), item.Label))
 	}
 	if activePage == "my-profile" {
 		pageTitle = "Мой профиль"
@@ -331,7 +350,7 @@ function closeNav(){
   body.classList.remove('nav-open');
   syncNavState();
   if(window.WorkServiceUI) window.WorkServiceUI.syncLayers();
-  if(wasOpen && burger && window.innerWidth < 1024) burger.focus({preventScroll:true});
+  if(wasOpen && burger && window.innerWidth < 768) burger.focus({preventScroll:true});
 }
 
 function ensureBrandAssets(){
@@ -750,7 +769,7 @@ window.setTimeout(function(){
   bindHoursTooltipListeners(document);
 }, 0);
 window.addEventListener('resize', function(){
-  if(window.innerWidth >= 1024) closeNav();
+  if(window.innerWidth >= 768) closeNav();
   if(activeHoursCell) positionHoursTooltip(activeHoursCell);
 });
 window.addEventListener('scroll', function(){
@@ -770,6 +789,7 @@ syncNavState();
 })();</script>`
 
 	return fmt.Sprintf(`
+<link rel="stylesheet" href="/static/css/navigation.css?v=1">
 <a class="skip-link" href="#main-content">К содержимому</a>
 <header class="top-nav">
   <div class="%s">
@@ -791,11 +811,11 @@ syncNavState();
 </header>
 <div class="side-nav-overlay" data-nav-overlay></div>
 <aside class="side-nav" id="site-navigation" aria-label="Навигация">
-  <div class="side-nav-brand"><img src="/static/img/logo.svg" alt="АВАЮССТРОЙ"><div class="side-nav-brand-copy"><strong>ЧСУП "АВАЮССТРОЙ"</strong><small>система управления работами</small></div><button class="nav-dismiss" type="button" data-nav-close aria-label="Закрыть меню" title="Закрыть меню">&times;</button></div>
-  <a class="side-nav-user" href="/profile"><span class="user-avatar">%s</span><div><strong>%s</strong><small>%s</small></div></a>
+  <div class="side-nav-brand"><button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="site-navigation" aria-expanded="true" aria-label="Свернуть меню" title="Свернуть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16m7-12-4 4 4 4"/></svg></button><img src="/static/img/logo.svg" alt="АВАЮССТРОЙ"><div class="side-nav-brand-copy"><strong>ЧСУП "АВАЮССТРОЙ"</strong><small>система управления работами</small></div><button class="nav-dismiss" type="button" data-nav-close aria-label="Закрыть меню" title="Закрыть меню">&times;</button></div>
+  <a class="side-nav-user" href="/profile" aria-label="Мой профиль" title="Мой профиль"><span class="user-avatar">%s</span><div><strong>%s</strong><small>%s</small></div></a>
   <nav class="side-nav-links">%s</nav>
-  <a class="btn btn-secondary side-nav-menu-settings" href="/profile/menu">Настроить меню</a>
-  <a class="btn btn-secondary side-nav-logout" href="/logout">Выйти</a>
+  <a class="btn btn-secondary side-nav-menu-settings" href="/profile/menu" aria-label="Настроить меню" title="Настроить меню">`+navigationIcon("settings")+`<span class="nav-label">Настроить меню</span></a>
+  <a class="btn btn-secondary side-nav-logout" href="/logout" aria-label="Выйти" title="Выйти">`+navigationIcon("logout")+`<span class="nav-label">Выйти</span></a>
 </aside>
 %s
 <div class="action-modal" id="app-action-modal" tabindex="-1" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="app-action-modal-title">
@@ -803,7 +823,7 @@ syncNavState();
     <div class="action-modal-header"><strong id="app-action-modal-title">Форма</strong><button type="button" class="action-modal-close" data-modal-close aria-label="Закрыть">&times;</button></div>
     <div class="action-modal-body"><div id="app-action-modal-content" class="action-modal-content"></div></div>
   </div>
-</div><link rel="stylesheet" href="/static/css/quick-actions.css?v=1">%s%s<script src="/static/js/ui.js?v=19" defer></script><script src="/static/js/motion.js?v=2" defer></script><script src="/static/js/quick-actions.js?v=2" defer></script>`, navInnerClass, pageTitle, topNavActions, template.HTMLEscapeString(userInitial), template.HTMLEscapeString(userName), roleLabel, nav.String(), floatingAction, csrfScript, uiScript)
+</div><link rel="stylesheet" href="/static/css/quick-actions.css?v=1">%s%s<script src="/static/js/ui.js?v=20" defer></script><script src="/static/js/motion.js?v=2" defer></script><script src="/static/js/quick-actions.js?v=2" defer></script>`, navInnerClass, pageTitle, topNavActions, template.HTMLEscapeString(userInitial), template.HTMLEscapeString(userName), roleLabel, nav.String(), floatingAction, csrfScript, uiScript)
 }
 
 func IsModalRequest(c *gin.Context) bool {
