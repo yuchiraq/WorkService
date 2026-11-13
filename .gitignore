@@ -1,12 +1,5 @@
 # Compiled executables
-storage/*.db*
-storage/*.lock
-storage/.workservice.lock
-storage/object_photos/
-storage/object_photos.json
-storage/backups/
-storage/cloud/
-storage/cloud.json
+/storage/
 *.exe
 *.out
 *.test
@@ -29,6 +22,3 @@ web/static/vendor/*
 
 # Docker-compose local files
 *.local
-storage/users.json
-storage/objects.json
-storage/users.json

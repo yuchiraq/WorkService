@@ -2,7 +2,7 @@ module project
 
 go 1.23.0
 
-toolchain go1.24.12
+toolchain go1.27.4
 
 require (
 	codeberg.org/go-pdf/fpdf v0.11.1
