@@ -207,6 +207,7 @@ func testSiteIntegration(t *testing.T, mode string) {
 	})
 	t.Run("personal cloud", func(t *testing.T) { testPersonalCloud(t, r, admin, login("admin2"), user) })
 	t.Run("cloud sharing", func(t *testing.T) { testCloudSharing(t, r, admin, login("admin2"), user) })
+	t.Run("gallery images", func(t *testing.T) { testGalleryImages(t, r, admin, user) })
 	t.Run("cloud WebDAV", func(t *testing.T) { testCloudDAV(t, r, admin, login("admin2"), user) })
 	t.Run("quick vehicle records", func(t *testing.T) { testQuickVehicleRecords(t, r, vehicle.ID, admin, user, login("other")) })
 	t.Run("assignment privacy", func(t *testing.T) { testAssignmentPrivacy(t, r, admin, user) })

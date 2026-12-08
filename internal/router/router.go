@@ -160,6 +160,7 @@ func SetupRouter(r *gin.Engine) {
 		galleryRequired.POST("/gallery/settings", api.SaveGallerySettings)
 		galleryRequired.POST("/gallery/upload", api.UploadGalleryImages)
 		galleryRequired.POST("/gallery/delete", api.DeleteGalleryImage)
+		galleryRequired.POST("/gallery/edit", api.EditGalleryImage)
 	}
 
 	r.GET("/", func(c *gin.Context) {

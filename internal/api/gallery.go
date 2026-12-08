@@ -1,14 +1,10 @@
 package api
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"html/template"
 	"image"
-	"image/jpeg"
-	"image/png"
-	"io"
 	"log"
 	"mime"
 	"mime/multipart"
@@ -26,15 +22,13 @@ import (
 	"project/internal/telegrambot"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-	xdraw "golang.org/x/image/draw"
 )
 
 const (
 	galleryMaxRequestSize = 64 << 20
 	galleryMaxFileSize    = 24 << 20
 	galleryMaxFiles       = 12
-	galleryMaxDimension   = 2560
+	galleryMaxDimension   = 2048
 	galleryJPEGQuality    = 88
 )
 
@@ -45,6 +39,7 @@ type galleryImageInfo struct {
 	Width      int
 	Height     int
 	ModifiedAt time.Time
+	Revision   string
 }
 
 func galleryDirectory() (string, error) {
@@ -72,7 +67,7 @@ func galleryDirectory() (string, error) {
 
 func isGalleryImageName(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
-	return ext == ".jpg" || ext == ".jpeg" || ext == ".png"
+	return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp"
 }
 
 func galleryFilePath(directory, name string) (string, error) {
@@ -117,7 +112,7 @@ func listGalleryImages(directory string) ([]galleryImageInfo, error) {
 		if err != nil {
 			continue
 		}
-		item := galleryImageInfo{Name: entry.Name(), URLName: url.PathEscape(entry.Name()), Size: info.Size(), ModifiedAt: info.ModTime()}
+		item := galleryImageInfo{Name: entry.Name(), URLName: url.PathEscape(entry.Name()), Size: info.Size(), ModifiedAt: info.ModTime(), Revision: galleryRevision(info)}
 		if file, openErr := os.Open(path); openErr == nil {
 			if config, _, decodeErr := image.DecodeConfig(file); decodeErr == nil {
 				item.Width = config.Width
@@ -206,90 +201,6 @@ func uniqueGalleryPath(directory, base, extension string) (string, string, error
 	return "", "", errors.New("не удалось подобрать свободное имя файла")
 }
 
-func resizedGalleryImage(source image.Image) image.Image {
-	bounds := source.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width <= galleryMaxDimension && height <= galleryMaxDimension {
-		return source
-	}
-	scale := float64(galleryMaxDimension) / float64(width)
-	if height > width {
-		scale = float64(galleryMaxDimension) / float64(height)
-	}
-	targetWidth := max(1, int(float64(width)*scale+0.5))
-	targetHeight := max(1, int(float64(height)*scale+0.5))
-	target := image.NewNRGBA(image.Rect(0, 0, targetWidth, targetHeight))
-	xdraw.CatmullRom.Scale(target, target.Bounds(), source, bounds, xdraw.Over, nil)
-	return target
-}
-
-func saveOptimizedGalleryImage(source io.Reader, directory, originalName string) (string, error) {
-	data, err := io.ReadAll(io.LimitReader(source, galleryMaxFileSize+1))
-	if err != nil {
-		return "", errors.New("не удалось прочитать изображение")
-	}
-	if len(data) > galleryMaxFileSize {
-		return "", errors.New("файл превышает 24 МБ")
-	}
-	config, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return "", errors.New("файл не является корректным JPEG или PNG")
-	}
-	if config.Width <= 0 || config.Height <= 0 || config.Width > 12000 || config.Height > 12000 || int64(config.Width)*int64(config.Height) > 80_000_000 {
-		return "", errors.New("слишком большое разрешение изображения")
-	}
-	decoded, decodedFormat, err := image.Decode(bytes.NewReader(data))
-	if err != nil || decodedFormat != format {
-		return "", errors.New("не удалось декодировать изображение")
-	}
-	format = strings.ToLower(format)
-	extension := ".jpg"
-	if format == "png" {
-		extension = ".png"
-	} else if format != "jpeg" {
-		return "", errors.New("поддерживаются только JPEG и PNG")
-	}
-
-	finalPath, finalName, err := uniqueGalleryPath(directory, sanitizeGalleryBaseName(originalName), extension)
-	if err != nil {
-		return "", err
-	}
-	temporaryPath := filepath.Join(directory, ".gallery-upload-"+uuid.NewString()+".tmp")
-	temporary, err := os.OpenFile(temporaryPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		return "", err
-	}
-	keepTemporary := true
-	defer func() {
-		_ = temporary.Close()
-		if keepTemporary {
-			_ = os.Remove(temporaryPath)
-		}
-	}()
-
-	optimized := resizedGalleryImage(decoded)
-	if format == "png" {
-		encoder := png.Encoder{CompressionLevel: png.BestCompression}
-		err = encoder.Encode(temporary, optimized)
-	} else {
-		err = jpeg.Encode(temporary, optimized, &jpeg.Options{Quality: galleryJPEGQuality})
-	}
-	if err != nil {
-		return "", err
-	}
-	if err := temporary.Sync(); err != nil {
-		return "", err
-	}
-	if err := temporary.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(temporaryPath, finalPath); err != nil {
-		return "", err
-	}
-	keepTemporary = false
-	return finalName, nil
-}
-
 func validateGalleryUpload(header *multipart.FileHeader) error {
 	if header == nil || header.Size <= 0 {
 		return errors.New("пустой файл")
@@ -298,7 +209,7 @@ func validateGalleryUpload(header *multipart.FileHeader) error {
 		return errors.New("файл превышает 24 МБ")
 	}
 	if !isGalleryImageName(header.Filename) {
-		return errors.New("поддерживаются только JPEG и PNG")
+		return errors.New("поддерживаются JPEG, PNG и WebP")
 	}
 	return nil
 }
@@ -327,6 +238,8 @@ func GalleryPage(c *gin.Context) {
 		statusBlock = `<div class="dashboard-alert-item is-success"><strong>Изображения добавлены</strong><p>Обработано файлов: ` + template.HTMLEscapeString(c.Query("count")) + `. Напоминание администраторам о перезапуске сайта поставлено на отправку.</p></div>`
 	case "deleted":
 		statusBlock = `<div class="dashboard-alert-item is-success"><strong>Изображение удалено</strong><p>Напоминание администраторам о перезапуске сайта поставлено на отправку.</p></div>`
+	case "edited":
+		statusBlock = `<div class="dashboard-alert-item is-success"><strong>Изображение обновлено</strong><p>Администраторам отправлено напоминание о перезапуске сайта.</p></div>`
 	}
 	if errorMessage := strings.TrimSpace(c.Query("error")); errorMessage != "" {
 		statusBlock += `<div class="dashboard-alert-item is-warning"><strong>Операция не выполнена</strong><p>` + template.HTMLEscapeString(errorMessage) + `</p></div>`
@@ -341,7 +254,9 @@ func GalleryPage(c *gin.Context) {
 		if item.Width > 0 && item.Height > 0 {
 			dimensions = fmt.Sprintf("%d × %d · ", item.Width, item.Height)
 		}
-		galleryHTML.WriteString(`<article class="gallery-item"><a class="gallery-image-link" href="/gallery/image/` + item.URLName + `" target="_blank" rel="noreferrer"><img src="/gallery/image/` + item.URLName + `" alt="` + template.HTMLEscapeString(item.Name) + `" loading="lazy"></a><div class="gallery-item-body"><div><strong title="` + template.HTMLEscapeString(item.Name) + `">` + template.HTMLEscapeString(item.Name) + `</strong><p>` + template.HTMLEscapeString(dimensions+galleryFileSize(item.Size)) + `</p></div><form method="POST" action="/gallery/delete" onsubmit="return confirm('Удалить изображение из галереи?')">` + CSRFHiddenInput(c) + `<input type="hidden" name="filename" value="` + template.HTMLEscapeString(item.Name) + `"><button type="submit" class="btn btn-danger btn-compact">Удалить</button></form></div></article>`)
+		src := "/gallery/image/" + item.URLName + "?v=" + item.Revision
+		name := template.HTMLEscapeString(item.Name)
+		galleryHTML.WriteString(`<article class="gallery-item"><a class="gallery-image-link" href="` + src + `" target="_blank" rel="noreferrer"><img src="` + src + `" alt="` + name + `" loading="lazy"></a><div class="gallery-item-body"><div><strong title="` + name + `">` + name + `</strong><p>` + template.HTMLEscapeString(dimensions+galleryFileSize(item.Size)) + `</p></div><div class="gallery-item-actions"><button type="button" class="btn btn-secondary gallery-icon-button" data-gallery-edit data-name="` + name + `" data-revision="` + item.Revision + `" data-src="` + src + `" title="Повернуть или сжать" aria-label="Изменить ` + name + `"><img src="/static/icons/lucide/pencil.svg" alt=""></button><form method="POST" action="/gallery/delete" onsubmit="return confirm('Удалить изображение из галереи?')">` + CSRFHiddenInput(c) + `<input type="hidden" name="filename" value="` + name + `"><button type="submit" class="btn btn-danger gallery-icon-button" title="Удалить" aria-label="Удалить ` + name + `"><img src="/static/icons/lucide/trash-2.svg" alt=""></button></form></div></div></article>`)
 	}
 	if galleryHTML.Len() == 0 && directoryErr == nil {
 		galleryHTML.WriteString(`<div class="empty-state-inline"><strong>Папка пока пустая</strong><p>Загрузите первые изображения через форму выше.</p></div>`)
@@ -351,16 +266,17 @@ func GalleryPage(c *gin.Context) {
 	if directoryErr != nil {
 		gallerySection = `<div class="dashboard-alert-item is-warning gallery-path-warning"><strong>Галерея недоступна</strong><p>` + template.HTMLEscapeString(directoryErr.Error()) + `</p></div>`
 	} else {
-		gallerySection = `<section class="gallery-upload-panel"><div class="section-heading"><div><h2>Добавить изображения</h2><p>JPEG или PNG, до 12 файлов за одну загрузку.</p></div><span class="status-badge">` + galleryFilesLabel(len(images)) + `</span></div><form method="POST" action="/gallery/upload" enctype="multipart/form-data" class="gallery-upload-form">` + CSRFHiddenInput(c) + `<label class="gallery-file-picker" for="gallery_images"><span>Выбрать изображения</span><input id="gallery_images" type="file" name="images" accept="image/jpeg,image/png" multiple required></label><button type="submit" class="btn btn-primary">Загрузить</button></form></section><section class="gallery-list-section"><div class="section-heading"><div><h2>Изображения</h2><p>` + template.HTMLEscapeString(directory) + `</p></div></div><div class="gallery-grid">` + galleryHTML.String() + `</div></section>`
+		gallerySection = `<section class="gallery-upload-panel"><div class="section-heading"><div><h2>Добавить изображения</h2><p>JPEG, PNG или WebP · до 12 файлов · до 24 МБ каждый</p></div><span class="status-badge">` + galleryFilesLabel(len(images)) + `</span></div><form method="POST" action="/gallery/upload" enctype="multipart/form-data" class="gallery-upload-form">` + CSRFHiddenInput(c) + `<label class="gallery-file-picker" for="gallery_images"><span>Выбрать изображения</span><input id="gallery_images" type="file" name="images" accept="image/jpeg,image/png,image/webp" multiple required></label><button type="submit" class="btn btn-primary">Загрузить</button></form></section><section class="gallery-list-section"><div class="section-heading"><div><h2>Изображения</h2><p>` + template.HTMLEscapeString(directory) + `</p></div></div><div class="gallery-grid">` + galleryHTML.String() + `</div></section>`
 	}
 
-	page := `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Галерея</title><link rel="stylesheet" href="/static/css/style.css?v=20"></head><body>
+	page := `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Галерея</title><link rel="stylesheet" href="/static/css/style.css?v=20"><link rel="stylesheet" href="/static/css/gallery.css?v=1"><script src="/static/js/gallery.js?v=1" defer></script></head><body>
 {{SIDEBAR_HTML}}<main class="main-content gallery-page"><div class="page-header"><div><h1>Галерея</h1></div></div>{{STATUS_BLOCK}}
 <section class="card gallery-settings-panel"><div class="section-heading"><div><h2>Папка галереи</h2><p>Абсолютный путь к существующей папке на этом сервере.</p></div></div><form method="POST" action="/gallery/settings" class="gallery-path-form">{{CSRF_FIELD}}<input type="text" aria-label="Абсолютный путь к папке галереи" name="gallery_directory" value="{{GALLERY_DIRECTORY}}" placeholder="/var/www/site/gallery" required><button type="submit" class="btn btn-secondary">Сохранить путь</button></form></section>
-{{GALLERY_SECTION}}</main></body></html>`
+{{GALLERY_SECTION}}</main><dialog id="gallery-editor" aria-labelledby="gallery-editor-title"><form method="POST" action="/gallery/edit" data-native-submit id="gallery-edit-form">{{EDITOR_CSRF}}<input type="hidden" name="filename"><input type="hidden" name="revision"><input type="hidden" name="turns" value="0"><div class="gallery-editor-heading"><h2 id="gallery-editor-title">Изображение</h2><button class="btn btn-secondary gallery-icon-button" type="button" data-gallery-close aria-label="Закрыть" title="Закрыть"><img src="/static/icons/lucide/x.svg" alt=""></button></div><p id="gallery-editor-name"></p><div class="gallery-editor-preview"><img id="gallery-editor-image" alt="Предпросмотр"></div><div class="gallery-editor-tools"><button type="button" class="btn btn-secondary gallery-icon-button" data-gallery-turn="-1" aria-label="Повернуть влево" title="Повернуть влево"><img class="gallery-mirror" src="/static/icons/lucide/refresh-cw.svg" alt=""></button><output id="gallery-editor-angle" aria-live="polite">0°</output><button type="button" class="btn btn-secondary gallery-icon-button" data-gallery-turn="1" aria-label="Повернуть вправо" title="Повернуть вправо"><img src="/static/icons/lucide/refresh-cw.svg" alt=""></button></div><label class="gallery-optimize-option"><input type="checkbox" name="optimize" value="1"> Оптимизировать в WebP</label><p class="gallery-edit-status" role="status" aria-live="polite"></p><div class="gallery-editor-footer"><button type="button" class="btn btn-secondary" data-gallery-close>Отмена</button><button type="submit" class="btn btn-primary">Сохранить</button></div></form></dialog></body></html>`
 	page = strings.Replace(page, "{{SIDEBAR_HTML}}", RenderSidebar(c, "gallery"), 1)
 	page = strings.Replace(page, "{{STATUS_BLOCK}}", statusBlock, 1)
 	page = strings.Replace(page, "{{CSRF_FIELD}}", CSRFHiddenInput(c), 1)
+	page = strings.Replace(page, "{{EDITOR_CSRF}}", CSRFHiddenInput(c), 1)
 	page = strings.Replace(page, "{{GALLERY_DIRECTORY}}", template.HTMLEscapeString(settings.GalleryDirectory), 1)
 	page = strings.Replace(page, "{{GALLERY_SECTION}}", gallerySection, 1)
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(page))
@@ -415,6 +331,12 @@ func UploadGalleryImages(c *gin.Context) {
 	}
 
 	added := make([]string, 0, len(files))
+	select {
+	case photoProcessing <- struct{}{}:
+		defer func() { <-photoProcessing }()
+	case <-c.Request.Context().Done():
+		return
+	}
 	skipped := make([]string, 0)
 	for _, header := range files {
 		if err := validateGalleryUpload(header); err != nil {
@@ -448,6 +370,12 @@ func UploadGalleryImages(c *gin.Context) {
 }
 
 func DeleteGalleryImage(c *gin.Context) {
+	select {
+	case photoProcessing <- struct{}{}:
+		defer func() { <-photoProcessing }()
+	case <-c.Request.Context().Done():
+		return
+	}
 	directory, err := galleryDirectory()
 	if err != nil {
 		c.Redirect(http.StatusFound, "/gallery?error="+url.QueryEscape(err.Error()))
@@ -479,7 +407,7 @@ func GalleryImage(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	c.Header("Cache-Control", "private, max-age=300")
+	c.Header("Cache-Control", "private, no-cache")
 	c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": info.Name()}))
 	http.ServeFile(c.Writer, c.Request, path)
 }
